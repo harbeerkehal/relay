@@ -1,0 +1,71 @@
+x-relay: &relay
+  image: relay:local
+  build: .
+  init: true
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  environment: &relay-env
+    DATABASE_URL: "postgres://relay:${RELAY_DB_PASSWORD:-relay-local}@db:5432/relay?sslmode=disable"
+    REDIS_URL: redis://redis:6379/0
+    RELAY_DEMO: "${RELAY_DEMO:-1}"
+
+services:
+  web:
+    <<: *relay
+    environment:
+      <<: *relay-env
+      RELAY_CHECK_RETENTION_DAYS: "${RELAY_CHECK_RETENTION_DAYS:-30}"
+      RELAY_RESPONSE_RETENTION_DAYS: "${RELAY_RESPONSE_RETENTION_DAYS:-14}"
+    ports:
+      - "127.0.0.1:${RELAY_PORT:-4174}:4174"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/relay", "healthcheck"]
+      interval: 15s
+      timeout: 4s
+      retries: 4
+      start_period: 15s
+
+  worker:
+    <<: *relay
+    environment:
+      <<: *relay-env
+      RELAY_ROLE: worker
+
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: relay
+      POSTGRES_USER: relay
+      POSTGRES_PASSWORD: "${RELAY_DB_PASSWORD:-relay-local}"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "relay", "-d", "relay"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
+  redis-data:

@@ -1,0 +1,9 @@
+**
+!go.mod
+!go.sum
+!cmd/
+!cmd/relay/
+!cmd/relay/**
+!public/
+!public/**
+!Dockerfile
